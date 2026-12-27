@@ -4,6 +4,7 @@ import { after, test } from 'node:test';
 import { authResponseSchema } from '@krikbuzz/shared';
 import { SignJWT } from 'jose';
 import request from 'supertest';
+import { seed } from '../src/seed.js';
 import { createApp } from '../src/app.js';
 import { createDatabase } from '../src/db.js';
 
@@ -123,6 +124,7 @@ test('admin guard validates bearer tokens and reads current role and enabled sta
     .expect(201);
   const { token, user } = authResponseSchema.parse(body);
   const simulate = '/api/matches/demo/simulate';
+  await seed(db, {});
   await api.post(simulate).expect(401);
   const signatureStart = token.lastIndexOf('.') + 1;
   const replacement = token[signatureStart] === 'a' ? 'b' : 'a';
@@ -142,7 +144,7 @@ test('admin guard validates bearer tokens and reads current role and enabled sta
   await api.post(simulate).auth(token, { type: 'bearer' }).expect(403);
 
   await db.user.update({ where: { id: user.id }, data: { role: 'admin' } });
-  await api.post(simulate).auth(token, { type: 'bearer' }).expect(503);
+  await api.post(simulate).auth(token, { type: 'bearer' }).expect(200);
   await db.user.update({ where: { id: user.id }, data: { role: 'fan' } });
   await api.post(simulate).auth(token, { type: 'bearer' }).expect(403);
   await db.user.update({

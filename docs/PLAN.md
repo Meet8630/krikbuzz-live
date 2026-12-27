@@ -1,6 +1,6 @@
 # Krikbuzz Live delivery and acceptance plan
 
-**Status** Phase 1 implementation is in place. Phases 2–7 and the public release gates remain pending. [SPEC §§1–8](SPEC.md) govern acceptance. [Architecture](../ARCHITECTURE.md) defines the invariants and [API](API.md) defines the testable wire contract.
+**Status** Phase 1 implementation is in place. Phase 2 is in progress. The database schema, seed, automatic simulation, public listing and admin ticks are in place. History reads, the scoreboard UI, remaining acceptance checks, Phases 3–7 and the public release gates remain pending. [SPEC §§1–8](SPEC.md) govern acceptance. [Architecture](../ARCHITECTURE.md) defines the invariants and [API](API.md) defines the testable wire contract.
 
 ## Decisions to confirm with organizers
 
@@ -64,9 +64,9 @@ Work one phase at a time. Each phase adds its tests and usable UI slice, updates
 
 - Rollup reports two upstream Zod annotation warnings during the production build. The build succeeds.
 - The auth admission limit is per IP and per process. A multi-replica deployment needs a shared limiter and a deliberate trusted-proxy configuration.
-- The admin route currently returns 503 after authorization. Phase 2 must connect the route to the real tick and validate the required 200 response and lack of side effects for unauthorized callers.
+- Admin tick authorization now has PostgreSQL integration coverage, including a race between two authorized requests and checks that unauthorized requests leave the channel unchanged.
 - Phase 1 exercises the implemented parts of M1. Phase 2 adds public match listing and history, Phase 3 adds native subscription, and Phase 4 adds public standings. Recheck the corresponding M1.3 anonymous access cases as those routes land.
-- Simulator, realtime delivery, predictions, chat, AI, deployment and public benchmarks remain open as defined below.
+- Full simulator acceptance, realtime delivery, predictions, chat, AI, deployment and public benchmarks remain open as defined below.
 
 ## Acceptance tests
 

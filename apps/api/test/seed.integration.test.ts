@@ -15,7 +15,7 @@ const db = createDatabase(url);
 after(() => db.$disconnect());
 
 test('concurrent seed initializes one enabled demo and preserves its schedule and active game', async () => {
-  await Promise.all([seed(db), seed(db)]);
+  await Promise.all([seed(db, {}), seed(db, {})]);
   const read = () =>
     db.match.findUniqueOrThrow({
       where: { id: 'demo' },
@@ -81,7 +81,7 @@ test('concurrent seed initializes one enabled demo and preserves its schedule an
     );
     assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 0);
   }
-  await seed(db);
+  await seed(db, {});
   assert.deepEqual(await read(), match);
 });
 
@@ -197,7 +197,7 @@ test('PostgreSQL rejects duplicate active games, invalid outcomes, rewritten his
 });
 
 test('scheduler advances the seeded game without an admin and resumes at the stored cursor', async () => {
-  await seed(db);
+  await seed(db, {});
   const where = { id: 'demo' };
   const before = await db.match.update({
     where,

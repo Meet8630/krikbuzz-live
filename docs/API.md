@@ -22,9 +22,9 @@ Send JSON with `Content-Type: application/json`. Protected HTTP requests use `Au
 
 Ellipses denote structures defined below. Times are UTC ISO 8601 strings. User, game and chat IDs are UUID strings. All sequences are match-scoped safe JSON integers. No extra envelope surrounds a required success response.
 
-## Phase 1 availability
+## Current availability
 
-`GET /api/health` serves process liveness without a storage query. Signup and login use PostgreSQL. Both auth endpoints share a local limit of 20 attempts per IP per minute and return 429 with `Retry-After` when exceeded. For `POST /api/matches/:id/simulate`, the Phase 1 server applies the authentication and admin role checks, then returns 503 to an authorized admin until Phase 2 supplies the simulator. The required 200 response remains the target contract.
+`GET /api/health` serves process liveness without a storage query. Signup and login use PostgreSQL. Both auth endpoints share a local limit of 20 attempts per IP per minute and return 429 with `Retry-After` when exceeded. After seeding, `GET /api/matches` exposes the active demo. `POST /api/matches/:id/simulate` checks the current admin role before looking up the match. It shares the automatic scheduler’s due-time check and returns 200 for both an advanced and an early tick. Other match routes and WebSocket delivery are pending.
 
 ## Identity and failures
 

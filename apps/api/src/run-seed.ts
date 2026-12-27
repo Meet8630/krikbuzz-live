@@ -6,7 +6,7 @@ async function main() {
     throw new SeedError('Set DATABASE_URL before seeding.');
   const db = createDatabase(process.env.DATABASE_URL);
   try {
-    await seed(db);
+    await seed(db, process.env);
     console.log('Demo seed complete.');
   } finally {
     await db.$disconnect();

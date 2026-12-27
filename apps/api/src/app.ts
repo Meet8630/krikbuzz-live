@@ -1,4 +1,4 @@
-import { activeView } from './simulation.js';
+import { activeView, tick } from './simulation.js';
 import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 import type { HealthResponse } from '@krikbuzz/shared';
@@ -44,13 +44,36 @@ export function createApp(db: PrismaClient, jwtSecret: string) {
   app.post(
     '/api/matches/:id/simulate',
     auth.requireRole('admin'),
-    (_req, res) => {
-      res.status(503).json({
-        error: {
-          code: 'SERVICE_UNAVAILABLE',
-          message: 'Simulation is unavailable.',
-        },
-      });
+    async (req, res) => {
+      if (
+        req.headers['transfer-encoding'] ||
+        Number(req.headers['content-length']) > 0
+      ) {
+        res.status(400).json({
+          error: {
+            code: 'INVALID_INPUT',
+            message: 'Simulation accepts no body.',
+          },
+        });
+        return;
+      }
+      try {
+        const result = await tick(db, req.params.id as string);
+        if (!result) {
+          res.status(404).json({
+            error: { code: 'MATCH_NOT_FOUND', message: 'Match not found.' },
+          });
+          return;
+        }
+        res.json(result);
+      } catch {
+        res.status(503).json({
+          error: {
+            code: 'SERVICE_UNAVAILABLE',
+            message: 'Simulation is unavailable.',
+          },
+        });
+      }
     },
   );
 

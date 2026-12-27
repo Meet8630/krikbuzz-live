@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-**Current build.** The React client supports signup and sign-in. The Express API also serves health and live match snapshots.
+**Current build.** The React client supports signup and sign-in. The Express API also serves health, live match snapshots and an admin-only simulation endpoint.
 
 Krikbuzz Live is a planned mobile-first cricket match centre where fans can follow the same simulated game, predict the next over and chat as play unfolds.
 
@@ -38,7 +38,7 @@ Ball sequence numbers will keep increasing across games and server restarts. If 
 
 See [the delivery plan](docs/PLAN.md) for implementation status and verification results.
 
-- [ ] **M1 — Accounts and roles.** Signup, login and role checks are available. The simulator integration is due in Phase 2.
+- [x] **M1 — Accounts and roles.** Signup, login and server-side access checks protect simulation.
 - [ ] **M2 — Live feed.** The simulator and automatic rollover run on the server. Ball history and the scoreboard UI are pending.
 - [ ] **M3 — Real-time delivery.** Add WebSocket broadcasting, ordered replay and reconnect handling.
 - [ ] **M4 — Predictions.** Lock picks on the first delivery, score each over and update standings.
@@ -69,9 +69,13 @@ npm run dev
 
 Open <http://localhost:5173> to create an account and sign in. Check the API with `curl -fsS http://127.0.0.1:3000/api/health`. It returns HTTP 200 with `{"status":"ok"}` and measures process liveness. Check `GET /api/matches` twice a few seconds apart to see the sequence advance. Redis is provisioned for later realtime work.
 
-### Seeding
+### Seeding and admin access
 
 `npm run db:seed` creates the enabled `demo` channel with two simulated squads, the first game, two innings and ten pending overs in one transaction. Repeating it preserves the schedule, sequence and existing game. The seed creates no deliveries. Only the running API advances play. Commentary and outbox records accumulate until their workers are implemented.
+
+Public signup creates fans. To provision an admin before opening registration, inject `ADMIN_EMAIL` and `ADMIN_PASSWORD` into the seed process only. Use a unique randomly generated password of 16–128 characters from a secret manager. `ADMIN_NAME` is optional and defaults to `Administrator`. Omit all three to skip provisioning. Keep these credentials out of source control, shell history, client builds and application logs.
+
+A partial configuration, invalid input, or collision with a fan or disabled account fails the seed. An existing enabled admin keeps its password and name. Reseeding cannot rotate credentials or promote an account. Use the standard login endpoint for either role. Signed bearer tokens expire in one hour and the server checks current access in PostgreSQL on each protected request.
 
 `npm run build` compiles the API and builds the static web assets. `npm run start -w @krikbuzz/api` starts the built API. The web build is in `apps/web/dist` and expects same-origin API routing. Stop the local services with `docker compose down`. The PostgreSQL volume retains data.
 
