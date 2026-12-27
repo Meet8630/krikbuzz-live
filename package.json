@@ -20,6 +20,7 @@
     "test:integration": "npm run build -w @krikbuzz/shared && npm run db:generate && npm run test:integration -w @krikbuzz/api",
     "db:generate": "npm run db:generate -w @krikbuzz/api",
     "db:validate": "npm run db:validate -w @krikbuzz/api",
+    "db:seed": "npm run build -w @krikbuzz/shared && npm run db:generate && npm run db:seed -w @krikbuzz/api",
     "db:deploy": "npm run db:deploy -w @krikbuzz/api",
     "db:migrate": "npm run db:migrate -w @krikbuzz/api --"
   },

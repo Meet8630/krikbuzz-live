@@ -4,9 +4,11 @@ Design for implementation. [SPEC §§1–8](docs/SPEC.md) define the organizer c
 
 **The durable unit of progress is one committed delivery.** A public match is a continuous channel. A game is one contest on that channel. The scoreboard, prediction window and game can change together while the channel and its sequence stay stable.
 
-## Phase 1 implementation
+## Implementation status
 
-The npm workspaces contain the Vite client, Express API and shared wire validators. Prisma migrations run separately from API startup. The account migration stores users in PostgreSQL and enforces unique normalized email at the database boundary. The API issues one-hour JWTs and reads current roles and account status from PostgreSQL for protected actions. The client holds its session in memory. Compose provisions local PostgreSQL and Redis with loopback-only ports.
+The npm workspaces contain the Vite client, Express API and shared wire validators. Prisma migrations run separately from API startup. The account migration stores users in PostgreSQL and enforces unique normalized email at the database boundary. The match migration adds the relations below, including partial indexes, row checks and triggers protecting ball and roster history. Run `npm run db:seed` after deployment. A unique insert serializes first initialization, and only the transaction that creates the channel starts cycle 1. The API issues one-hour JWTs and reads current roles and account status from PostgreSQL for protected actions. The client holds its session in memory. Compose provisions local PostgreSQL and Redis with loopback-only ports.
+
+The API schedules deliveries, stores score frames and pending work and serves public match snapshots. History reads, WebSocket delivery, prediction and chat commands, and worker processing remain future phases. The design below describes the complete target.
 
 ## Deployment and module ownership
 

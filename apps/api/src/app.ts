@@ -1,3 +1,4 @@
+import { activeView } from './simulation.js';
 import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 import type { HealthResponse } from '@krikbuzz/shared';
@@ -20,6 +21,26 @@ export function createApp(db: PrismaClient, jwtSecret: string) {
     },
     auth.router,
   );
+  app.get('/api/matches', async (_req, res) => {
+    const matches = await db.$transaction(
+      async (tx) => {
+        const rows = await tx.match.findMany({
+          where: { enabled: true },
+          orderBy: { id: 'asc' },
+        });
+        return Promise.all(
+          rows.map(async ({ id, lastSeq }) => ({
+            id,
+            lastSeq: Number(lastSeq),
+            active: await activeView(tx, id),
+          })),
+        );
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+    res.json({ matches });
+  });
+
   app.post(
     '/api/matches/:id/simulate',
     auth.requireRole('admin'),

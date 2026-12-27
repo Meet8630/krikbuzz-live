@@ -1,10 +1,10 @@
 # Krikbuzz Live
 
-**Phase 1.** The React client and Express API run locally with account signup, sign-in and a public health endpoint.
+**Current build.** The React client supports signup and sign-in. The Express API also serves health and live match snapshots.
 
 Krikbuzz Live is a planned mobile-first cricket match centre where fans can follow the same simulated game, predict the next over and chat as play unfolds.
 
-The live score will come from a **server-side ball simulator**. The proposed format gives each team up to five overs. When a game ends, the next one will start automatically on the same public match channel, `demo`. The simulator will aim for one delivery every 2.5 seconds.
+The **server-side simulator** gives each team up to five overs and starts the next game automatically on the same public channel, `demo`. While the API runs, it targets one delivery every 2.5 seconds. PostgreSQL retains the game state and delivery sequence across restarts.
 
 ## Planned features
 
@@ -39,7 +39,7 @@ Ball sequence numbers will keep increasing across games and server restarts. If 
 See [the delivery plan](docs/PLAN.md) for implementation status and verification results.
 
 - [ ] **M1 — Accounts and roles.** Signup, login and role checks are available. The simulator integration is due in Phase 2.
-- [ ] **M2 — Live feed.** Build the simulator, scoring engine, scoreboard and automatic game rollover.
+- [ ] **M2 — Live feed.** The simulator and automatic rollover run on the server. Ball history and the scoreboard UI are pending.
 - [ ] **M3 — Real-time delivery.** Add WebSocket broadcasting, ordered replay and reconnect handling.
 - [ ] **M4 — Predictions.** Lock picks on the first delivery, score each over and update standings.
 - [ ] **M5 — Fan chat.** Add match rooms, rate limits and moderation.
@@ -63,10 +63,15 @@ Set `JWT_SECRET` in `.env` to the generated value. The example database credenti
 ```sh
 docker compose up -d --wait
 npm run db:deploy
+npm run db:seed
 npm run dev
 ```
 
-Open <http://localhost:5173> to create an account and sign in. Check the API with `curl -fsS http://127.0.0.1:3000/api/health`. It returns HTTP 200 with `{"status":"ok"}` and measures process liveness. PostgreSQL stores accounts. Redis is provisioned for later realtime work.
+Open <http://localhost:5173> to create an account and sign in. Check the API with `curl -fsS http://127.0.0.1:3000/api/health`. It returns HTTP 200 with `{"status":"ok"}` and measures process liveness. Check `GET /api/matches` twice a few seconds apart to see the sequence advance. Redis is provisioned for later realtime work.
+
+### Seeding
+
+`npm run db:seed` creates the enabled `demo` channel with two simulated squads, the first game, two innings and ten pending overs in one transaction. Repeating it preserves the schedule, sequence and existing game. The seed creates no deliveries. Only the running API advances play. Commentary and outbox records accumulate until their workers are implemented.
 
 `npm run build` compiles the API and builds the static web assets. `npm run start -w @krikbuzz/api` starts the built API. The web build is in `apps/web/dist` and expects same-origin API routing. Stop the local services with `docker compose down`. The PostgreSQL volume retains data.
 
@@ -84,7 +89,7 @@ npm run db:validate
 docker compose exec -T redis redis-cli ping
 ```
 
-Integration tests require a migrated PostgreSQL database. With the default local Compose environment, create and migrate a separate test database before running them.
+Integration tests seed and advance `demo`. Use a dedicated migrated PostgreSQL test database without a running simulator. With the default local Compose environment, create and migrate a separate test database before running them.
 
 ```sh
 docker compose exec -T postgres createdb -U krikbuzz krikbuzz_test

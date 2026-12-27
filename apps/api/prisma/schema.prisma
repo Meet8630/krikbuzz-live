@@ -22,5 +22,205 @@ model User {
   enabled         Boolean  @default(true)
   createdAt       DateTime @default(now()) @db.Timestamptz(3)
 
+  predictions Prediction[]
+  attempts    ChatAttempt[]
+  messages    Chat[]
+
   @@map("users")
+}
+
+model Match {
+  id        String   @id
+  lastSeq   BigInt   @default(0)
+  nextDueAt DateTime @default(now()) @db.Timestamptz(3)
+  enabled   Boolean  @default(true)
+  games     Game[]
+  messages  Chat[]
+  events    Outbox[]
+
+  @@map("matches")
+}
+
+model Game {
+  id        String    @id @default(uuid()) @db.Uuid
+  matchId   String
+  cycle     Int
+  state     String    @default("ACTIVE")
+  createdAt DateTime  @default(now()) @db.Timestamptz(3)
+  endedAt   DateTime? @db.Timestamptz(3)
+  result    String?
+  match     Match     @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sides     Side[]
+  balls     Ball[]
+
+  @@unique([matchId, cycle])
+  @@unique([matchId, id])
+  @@map("games")
+}
+
+model Side {
+  gameId   String    @db.Uuid
+  side     String
+  teamName String
+  game     Game      @relation(fields: [gameId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  players  Player[]
+  innings  Innings[]
+
+  @@id([gameId, side])
+  @@map("sides")
+}
+
+model Player {
+  gameId      String    @db.Uuid
+  side        String
+  position    Int
+  displayName String
+  squad       Side      @relation(fields: [gameId, side], references: [gameId, side], onDelete: Restrict, onUpdate: Restrict)
+  striking    Innings[] @relation("striker")
+  partnering  Innings[] @relation("partner")
+  balls       Ball[]
+
+  @@id([gameId, side, position])
+  @@map("players")
+}
+
+model Innings {
+  gameId          String  @db.Uuid
+  innings         Int
+  side            String
+  state           String
+  target          Int?
+  runs            Int     @default(0)
+  wickets         Int     @default(0)
+  legalBalls      Int     @default(0)
+  strikerPosition Int?
+  partnerPosition Int?
+  endReason       String?
+  endSeq          BigInt?
+  squad           Side    @relation(fields: [gameId, side], references: [gameId, side], onDelete: Restrict, onUpdate: Restrict)
+  striker         Player? @relation("striker", fields: [gameId, side, strikerPosition], references: [gameId, side, position], onDelete: Restrict, onUpdate: Restrict)
+  partner         Player? @relation("partner", fields: [gameId, side, partnerPosition], references: [gameId, side, position], onDelete: Restrict, onUpdate: Restrict)
+  overs           Over[]
+  balls           Ball[]
+
+  @@id([gameId, innings])
+  @@unique([gameId, innings, side])
+  @@map("innings")
+}
+
+model Over {
+  gameId       String       @db.Uuid
+  innings      Int
+  over         Int
+  state        String       @default("PENDING")
+  firstSeq     BigInt?
+  lastSeq      BigInt?
+  legalBalls   Int          @default(0)
+  runs         Int          @default(0)
+  actualBucket String?
+  period       Innings      @relation(fields: [gameId, innings], references: [gameId, innings], onDelete: Restrict, onUpdate: Restrict)
+  balls        Ball[]
+  predictions  Prediction[]
+
+  @@id([gameId, innings, over])
+  @@map("overs")
+}
+
+model Ball {
+  matchId         String
+  seq             BigInt
+  gameId          String      @db.Uuid
+  innings         Int
+  over            Int
+  side            String
+  strikerPosition Int
+  kind            String
+  batRuns         Int
+  extras          Int
+  wicket          Boolean
+  recordedAt      DateTime    @default(now()) @db.Timestamptz(3)
+  afterJson       Json        @db.JsonB
+  formatVersion   Int         @default(1)
+  game            Game        @relation(fields: [matchId, gameId], references: [matchId, id], onDelete: Restrict, onUpdate: Restrict)
+  deliveryOver    Over        @relation(fields: [gameId, innings, over], references: [gameId, innings, over], onDelete: Restrict, onUpdate: Restrict)
+  period          Innings     @relation(fields: [gameId, innings, side], references: [gameId, innings, side], onDelete: Restrict, onUpdate: Restrict)
+  striker         Player      @relation(fields: [gameId, side, strikerPosition], references: [gameId, side, position], onDelete: Restrict, onUpdate: Restrict)
+  commentary      Commentary?
+
+  @@id([matchId, seq])
+  @@index([gameId, innings, over, seq])
+  @@index([gameId, side, strikerPosition])
+  @@map("balls")
+}
+
+model Prediction {
+  gameId      String   @db.Uuid
+  innings     Int
+  over        Int
+  userId      String   @db.Uuid
+  bucket      String
+  submittedAt DateTime @default(now()) @db.Timestamptz(3)
+  target      Over     @relation(fields: [gameId, innings, over], references: [gameId, innings, over], onDelete: Restrict, onUpdate: Restrict)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([gameId, innings, over, userId])
+  @@index([gameId, userId])
+  @@map("predictions")
+}
+
+model ChatAttempt {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String   @db.Uuid
+  admittedAt DateTime @default(now()) @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId, admittedAt])
+  @@map("chat_attempts")
+}
+
+model Chat {
+  id        String   @id @default(uuid()) @db.Uuid
+  matchId   String
+  userId    String   @db.Uuid
+  text      String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([matchId, createdAt(sort: Desc), id(sort: Desc)])
+  @@map("chat")
+}
+
+model Commentary {
+  matchId     String
+  seq         BigInt
+  state       String    @default("QUEUED")
+  attempts    Int       @default(0)
+  availableAt DateTime  @default(now()) @db.Timestamptz(3)
+  leaseUntil  DateTime? @db.Timestamptz(3)
+  leaseToken  String?   @db.Uuid
+  line        String?
+  model       String?
+  completedAt DateTime? @db.Timestamptz(3)
+  ball        Ball      @relation(fields: [matchId, seq], references: [matchId, seq], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([matchId, seq])
+  @@map("commentary")
+}
+
+model Outbox {
+  id          String    @id @default(uuid()) @db.Uuid
+  matchId     String
+  kind        String
+  dedupeKey   String    @unique
+  payload     Json      @db.JsonB
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+  availableAt DateTime  @default(now()) @db.Timestamptz(3)
+  leaseUntil  DateTime? @db.Timestamptz(3)
+  leaseToken  String?   @db.Uuid
+  publishedAt DateTime? @db.Timestamptz(3)
+  attempts    Int       @default(0)
+  match       Match     @relation(fields: [matchId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@map("outbox")
 }

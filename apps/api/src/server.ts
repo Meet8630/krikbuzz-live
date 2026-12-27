@@ -1,3 +1,4 @@
+import { startScheduler } from './simulation.js';
 import { createApp } from './app.js';
 import { createDatabase } from './db.js';
 import { readEnv } from './env.js';
@@ -17,10 +18,12 @@ function start() {
   }
 
   const db = createDatabase(env.DATABASE_URL);
+  let stopScheduler: (() => void) | undefined;
   const server = createApp(db, env.JWT_SECRET).listen(
     env.PORT,
     env.HOST,
     () => {
+      stopScheduler = startScheduler(db);
       console.log(`API listening on ${env.HOST}:${env.PORT}`);
     },
   );
@@ -29,6 +32,7 @@ function start() {
     process.exitCode = 1;
   });
   const shutdown = () => {
+    stopScheduler?.();
     server.close(() => {
       void db.$disconnect().catch(() => {
         console.error('API database disconnect failed.');
