@@ -8,7 +8,12 @@ const credentials = {
 export const loginSchema = z.strictObject(credentials);
 export const signupSchema = z.strictObject({
   ...credentials,
-  name: z.string().trim().min(1).max(60),
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(60)
+    .refine((name) => !name.includes('\0')),
 });
 
 export const authResponseSchema = z.object({

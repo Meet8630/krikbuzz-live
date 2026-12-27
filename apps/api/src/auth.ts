@@ -1,5 +1,5 @@
-import { hash, verify } from '@node-rs/argon2';
-import type { Options } from '@node-rs/argon2';
+import { verify } from '@node-rs/argon2';
+import { hashPassword } from './password.js';
 import { loginSchema, signupSchema } from '@krikbuzz/shared';
 import type { AuthResponse } from '@krikbuzz/shared';
 import { Router, json } from 'express';
@@ -9,13 +9,6 @@ import { errors, jwtVerify, SignJWT } from 'jose';
 import { z } from 'zod';
 import { Prisma, type PrismaClient } from './generated/prisma/client.js';
 
-const passwordOptions = {
-  // The native library declares Algorithm as a compile-time enum.
-  algorithm: 2, // Argon2id
-  memoryCost: 19456,
-  timeCost: 2,
-  parallelism: 1,
-} satisfies Options;
 const jwtClaims = { issuer: 'krikbuzz-live', audience: 'krikbuzz-api' };
 const publicFields = {
   id: true,
@@ -86,7 +79,7 @@ export function createAuth(db: PrismaClient, secret: string) {
       return;
     }
     const { email, name, password } = result.data;
-    const passwordHash = await hash(password, passwordOptions);
+    const passwordHash = await hashPassword(password);
     try {
       const user = await db.user.create({
         data: { emailNormalized: email, name, passwordHash, role: 'fan' },
@@ -124,7 +117,7 @@ export function createAuth(db: PrismaClient, secret: string) {
       select: { ...publicFields, passwordHash: true, enabled: true },
     });
     // Spend comparable password hashing time when the account is absent.
-    if (!user) await hash(password, passwordOptions);
+    if (!user) await hashPassword(password);
     const valid = user && (await verify(user.passwordHash, password));
     if (!user || !valid) {
       res.status(401).json({
