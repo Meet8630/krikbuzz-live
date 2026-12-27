@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
+import { readAdmin } from '../src/seed.js';
 import { readEnv } from '../src/env.js';
 
 const env = {
@@ -28,4 +29,24 @@ test('environment rejects invalid settings without printing supplied values', ()
   }
   assert.throws(() => readEnv({ ...env, PORT: '3e3' }), /PORT/);
   assert.throws(() => readEnv({}), /DATABASE_URL, REDIS_URL, JWT_SECRET/);
+});
+
+test('admin bootstrap is optional and rejects partial or invalid configuration without leaking it', () => {
+  const ADMIN_EMAIL = 'ops@example.org';
+  const ADMIN_PASSWORD = randomBytes(24).toString('hex');
+  assert.equal(readAdmin({}), undefined);
+  for (const config of [
+    { ADMIN_EMAIL },
+    { ADMIN_PASSWORD },
+    { ADMIN_EMAIL, ADMIN_PASSWORD: 'short' },
+    { ADMIN_EMAIL: 'bad', ADMIN_PASSWORD },
+  ]) {
+    assert.throws(
+      () => readAdmin(config),
+      (error: Error) =>
+        error.message.startsWith('Invalid admin configuration') &&
+        !error.message.includes(ADMIN_PASSWORD) &&
+        !error.message.includes(ADMIN_EMAIL),
+    );
+  }
 });
