@@ -1,6 +1,6 @@
 # Krikbuzz Live delivery and acceptance plan
 
-**Status** Design only. This is a plan for future work. No application, migration, tests, deployment or benchmark results are included. [SPEC §§1–8](SPEC.md) govern acceptance. [Architecture](../ARCHITECTURE.md) defines the invariants and [API](API.md) defines the testable wire contract.
+**Status** Phase 1 implementation is in place. Phases 2–7 and the public release gates remain pending. [SPEC §§1–8](SPEC.md) govern acceptance. [Architecture](../ARCHITECTURE.md) defines the invariants and [API](API.md) defines the testable wire contract.
 
 ## Decisions to confirm with organizers
 
@@ -34,6 +34,39 @@ Work one phase at a time. Each phase adds its tests and usable UI slice, updates
 | 5 · M5 | Shared Gemini adapter, admission, moderation, chat history and live room | Sliding-window, isolation, abuse and failure tests |
 | 6 · M6 | Commentary workers and recovery, fact queries, Ask and refusal UI | Grounding, one-line coverage, provider isolation and real-provider checks |
 | 7 · M7 and release | Responsive and accessible flows, operational checks, deployment and walkthrough | All gates below, public benchmark, README and submission evidence |
+
+## Phase 1 handoff
+
+### Completed tasks
+
+- [x] Scaffolding for the React/Vite client, Express API and shared TypeScript validators as npm workspaces.
+- [x] Compose services for PostgreSQL and Redis with health checks, Prisma client generation, and an initial PostgreSQL migration for users.
+- [x] Server environment validation and an exact public `GET /api/health` response.
+- [x] Signup, login, in-memory browser session and server-side bearer and role checks. PostgreSQL enforces email uniqueness and supplies the current role on protected requests.
+- [x] ESLint, Prettier, unit and HTTP integration tests, GitHub Actions, and local run instructions.
+
+### Test results
+
+- Node.js 24.24.0 clean `npm ci`, formatting, ESLint, TypeScript and production build passed.
+- `npm test` passed 3 of 3, including the exact HTTP 200 health response with storage unavailable and environment errors with values redacted.
+- `npm run test:integration` passed 5 of 5 against Compose PostgreSQL. It covered salted hashes, normalized identity, concurrent duplicates, input validation, bearer and role checks, account disabling and auth throttling.
+- Compose PostgreSQL and Redis passed health checks. Redis returned `PONG`. Prisma validated the schema, applied the migration on an empty database, reported no pending migrations on repeat, and found no schema drift.
+- A headless Chromium smoke test passed for the health proxy, signup, invalid and valid login, sign-out, session reset on reload and horizontal fit at 320, 390, 768 and 1440 CSS pixels. It also caught a signup mode reset issue that was fixed and retested.
+- The built web files contained neither the configured database URL nor the signing secret. GitHub Actions was configured and its commands were exercised locally. The hosted workflow has yet to run.
+
+### Dependency security follow-up
+
+- Scoped npm overrides upgrade Prisma CLI dependencies to `effect@3.22.1` and `mysql2@3.25.0` while keeping Prisma packages at 7.10.1. The overrides apply to those Prisma parent versions. [Effect advisory](https://github.com/advisories/GHSA-7589-6fvf-x4pw) · [mysql2 advisory](https://github.com/advisories/GHSA-f763-mv98-7rv9)
+- npm enforces version-pinned approvals for Prisma's Node.js version check, the Prisma schema engine installer and esbuild's platform binary setup. The clean install ran those three hooks and reported no unreviewed scripts.
+- `npm audit` reported 0 vulnerabilities. Formatting, lint, typecheck, builds, all 8 automated tests, fresh and repeat PostgreSQL migrations, schema drift and Redis PING checks passed on Node.js 24.24.0.
+
+### Known issues and remaining work
+
+- Rollup reports two upstream Zod annotation warnings during the production build. The build succeeds.
+- The auth admission limit is per IP and per process. A multi-replica deployment needs a shared limiter and a deliberate trusted-proxy configuration.
+- The admin route currently returns 503 after authorization. Phase 2 must connect the route to the real tick and validate the required 200 response and lack of side effects for unauthorized callers.
+- Phase 1 exercises the implemented parts of M1. Phase 2 adds public match listing and history, Phase 3 adds native subscription, and Phase 4 adds public standings. Recheck the corresponding M1.3 anonymous access cases as those routes land.
+- Simulator, realtime delivery, predictions, chat, AI, deployment and public benchmarks remain open as defined below.
 
 ## Acceptance tests
 
