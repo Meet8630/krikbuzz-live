@@ -1,0 +1,74 @@
+import express from 'express';
+import type { ErrorRequestHandler } from 'express';
+import type { HealthResponse } from '@krikbuzz/shared';
+import { createAuth } from './auth.js';
+import type { PrismaClient } from './generated/prisma/client.js';
+
+export function createApp(db: PrismaClient, jwtSecret: string) {
+  const app = express();
+  app.disable('x-powered-by');
+  app.get('/api/health', (_req, res) => {
+    res.json({ status: 'ok' } satisfies HealthResponse);
+  });
+
+  const auth = createAuth(db, jwtSecret);
+  app.use(
+    '/api/auth',
+    (_req, res, next) => {
+      res.set('Cache-Control', 'no-store');
+      next();
+    },
+    auth.router,
+  );
+  app.post(
+    '/api/matches/:id/simulate',
+    auth.requireRole('admin'),
+    (_req, res) => {
+      res.status(503).json({
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Simulation is unavailable.',
+        },
+      });
+    },
+  );
+
+  app.use((_req, res) => {
+    res
+      .status(404)
+      .json({ error: { code: 'NOT_FOUND', message: 'Route not found.' } });
+  });
+
+  const handleError: ErrorRequestHandler = (
+    error: unknown,
+    _req,
+    res,
+    next,
+  ) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    const status =
+      typeof error === 'object' && error !== null && 'status' in error
+        ? error.status
+        : undefined;
+    if (status === 400 || status === 413 || status === 415) {
+      const code = {
+        400: 'INVALID_INPUT',
+        413: 'BODY_TOO_LARGE',
+        415: 'UNSUPPORTED_MEDIA_TYPE',
+      }[status];
+      res
+        .status(status)
+        .json({ error: { code, message: 'Request body was rejected.' } });
+      return;
+    }
+    console.error('Unhandled API request error');
+    res
+      .status(500)
+      .json({ error: { code: 'INTERNAL_ERROR', message: 'Request failed.' } });
+  };
+  app.use(handleError);
+  return app;
+}

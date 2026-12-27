@@ -22,6 +22,10 @@ Send JSON with `Content-Type: application/json`. Protected HTTP requests use `Au
 
 Ellipses denote structures defined below. Times are UTC ISO 8601 strings. User, game and chat IDs are UUID strings. All sequences are match-scoped safe JSON integers. No extra envelope surrounds a required success response.
 
+## Phase 1 availability
+
+`GET /api/health` serves process liveness without a storage query. Signup and login use PostgreSQL. Both auth endpoints share a local limit of 20 attempts per IP per minute and return 429 with `Retry-After` when exceeded. For `POST /api/matches/:id/simulate`, the Phase 1 server applies the authentication and admin role checks, then returns 503 to an authorized admin until Phase 2 supplies the simulator. The required 200 response remains the target contract.
+
 ## Identity and failures
 
 - Normalize email by trimming and lowercasing. Validate email format, a trimmed name of 1–60 characters and a password of 8–128 characters without trimming it. Reject unknown write fields including `role`, `userId` and client score values. Signup always creates a fan. A returned user has `id`, `email`, `name`, `role` (fan or admin). Only that user's auth response includes their email. Tokens expire after one hour. Log in again on expiry.

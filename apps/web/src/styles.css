@@ -1,0 +1,49 @@
+:root {
+  font-family: system-ui, sans-serif;
+  color: #16352f;
+  background: #f4f8f5;
+}
+
+body {
+  margin: 0;
+}
+
+main {
+  width: min(100% - 2rem, 26rem);
+  margin: clamp(2rem, 10vh, 6rem) auto;
+}
+
+form,
+label {
+  display: grid;
+  gap: 0.5rem;
+}
+
+form {
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+input,
+button {
+  font: inherit;
+  padding: 0.65rem 0.85rem;
+  border: 1px solid #497268;
+  border-radius: 0.35rem;
+}
+
+button {
+  color: white;
+  background: #175c4d;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+:focus-visible {
+  outline: 3px solid #9b4a12;
+  outline-offset: 3px;
+}

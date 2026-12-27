@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-**Under development.** This repository currently contains the design, API contract and development plan. There is no runnable application yet.
+**Phase 1.** The React client and Express API run locally with account signup, sign-in and a public health endpoint.
 
 Krikbuzz Live is a planned mobile-first cricket match centre where fans can follow the same simulated game, predict the next over and chat as play unfolds.
 
@@ -16,13 +16,13 @@ The live score will come from a **server-side ball simulator**. The proposed for
 
 ## Planned technology stack
 
-| Area | Technology | Purpose |
-| --- | --- | --- |
-| Web client | React, Vite, TypeScript | Mobile interface and live match views |
-| Server | Node.js, Express, TypeScript | HTTP API, authentication, simulation and scoring |
-| Real-time updates | `ws`, Redis Pub/Sub | Raw WebSocket connections and notifications between server instances |
-| Storage | PostgreSQL, Prisma | Authoritative match history, user data, transactions and migrations |
-| AI | Gemini | Commentary, chat moderation and question interpretation |
+| Area              | Technology                   | Purpose                                                              |
+| ----------------- | ---------------------------- | -------------------------------------------------------------------- |
+| Web client        | React, Vite, TypeScript      | Mobile interface and live match views                                |
+| Server            | Node.js, Express, TypeScript | HTTP API, authentication, simulation and scoring                     |
+| Real-time updates | `ws`, Redis Pub/Sub          | Raw WebSocket connections and notifications between server instances |
+| Storage           | PostgreSQL, Prisma           | Authoritative match history, user data, transactions and migrations  |
+| AI                | Gemini                       | Commentary, chat moderation and question interpretation              |
 
 ## Architecture overview
 
@@ -36,9 +36,9 @@ Ball sequence numbers will keep increasing across games and server restarts. If 
 
 ## Development roadmap
 
-All seven milestones are planned.
+See [the delivery plan](docs/PLAN.md) for implementation status and verification results.
 
-- [ ] **M1 — Accounts and roles.** Set up the application, database, signup, login and authorization.
+- [ ] **M1 — Accounts and roles.** Signup, login and role checks are available. The simulator integration is due in Phase 2.
 - [ ] **M2 — Live feed.** Build the simulator, scoring engine, scoreboard and automatic game rollover.
 - [ ] **M3 — Real-time delivery.** Add WebSocket broadcasting, ordered replay and reconnect handling.
 - [ ] **M4 — Predictions.** Lock picks on the first delivery, score each over and update standings.
@@ -47,6 +47,54 @@ All seven milestones are planned.
 - [ ] **M7 — Product quality and release.** Verify accessibility, mobile layouts, loading and error states, then test the deployed application.
 
 The hackathon performance target is for every live ball to reach all 50 connected test clients within one second. This remains unverified.
+
+## Run locally
+
+Use Node.js 24 LTS (see `.nvmrc`), npm 11.21.3 or later, and Docker with Compose. Run these commands from the repository root.
+
+```sh
+npm ci
+cp .env.example .env
+openssl rand -hex 32
+```
+
+Set `JWT_SECRET` in `.env` to the generated value. The example database credentials and loopback ports are for local development. Update the URLs in `.env` when changing the published PostgreSQL or Redis ports. The API defaults to `127.0.0.1:3000`. Vite proxies `/api` to that loopback address using the configured `PORT`.
+
+```sh
+docker compose up -d --wait
+npm run db:deploy
+npm run dev
+```
+
+Open <http://localhost:5173> to create an account and sign in. Check the API with `curl -fsS http://127.0.0.1:3000/api/health`. It returns HTTP 200 with `{"status":"ok"}` and measures process liveness. PostgreSQL stores accounts. Redis is provisioned for later realtime work.
+
+`npm run build` compiles the API and builds the static web assets. `npm run start -w @krikbuzz/api` starts the built API. The web build is in `apps/web/dist` and expects same-origin API routing. Stop the local services with `docker compose down`. The PostgreSQL volume retains data.
+
+### Checks and migrations
+
+The root manifest pins install-script approvals to the reviewed versions of `prisma`, `@prisma/engines` and `esbuild`. Run `npm install-scripts ls` to see scripts awaiting review. When updating one of these packages, inspect its new lifecycle hook before re-approving that package. npm enforces the allowlist during installation.
+
+```sh
+npm run format:check
+npm run lint
+npm run typecheck
+npm test
+npm run build
+npm run db:validate
+docker compose exec -T redis redis-cli ping
+```
+
+Integration tests require a migrated PostgreSQL database. With the default local Compose environment, create and migrate a separate test database before running them.
+
+```sh
+docker compose exec -T postgres createdb -U krikbuzz krikbuzz_test
+export TEST_DATABASE_URL=postgresql://krikbuzz:local-dev-only@127.0.0.1:5432/krikbuzz_test
+DATABASE_URL="$TEST_DATABASE_URL" npm run db:deploy
+DATABASE_URL="$TEST_DATABASE_URL" npm run db:deploy
+npm run test:integration
+```
+
+Create migrations with `npm run db:migrate -- --name <name>` against a development database. Review the SQL and apply committed migrations with `npm run db:deploy`. Use `npm run format` to apply the formatter.
 
 ## Project documents
 
