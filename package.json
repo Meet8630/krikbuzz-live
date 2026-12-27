@@ -1,0 +1,48 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "^22.13.0 || ^24.0.0"
+  },
+  "scripts": {
+    "dev": "npm run build -w @krikbuzz/shared && npm run db:generate && concurrently -k -n api,web \"npm run dev -w @krikbuzz/api\" \"npm run dev -w @krikbuzz/web\"",
+    "build": "npm run build -w @krikbuzz/shared && npm run db:generate && npm run build -w @krikbuzz/api && npm run build -w @krikbuzz/web",
+    "lint": "eslint . --max-warnings 0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run build -w @krikbuzz/shared && npm run db:generate && npm run typecheck --workspaces",
+    "test": "npm run build -w @krikbuzz/shared && npm run db:generate && npm run test -w @krikbuzz/api",
+    "test:integration": "npm run build -w @krikbuzz/shared && npm run db:generate && npm run test:integration -w @krikbuzz/api",
+    "db:generate": "npm run db:generate -w @krikbuzz/api",
+    "db:validate": "npm run db:validate -w @krikbuzz/api",
+    "db:deploy": "npm run db:deploy -w @krikbuzz/api",
+    "db:migrate": "npm run db:migrate -w @krikbuzz/api --"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "concurrently": "^9.0.0",
+    "eslint": "^10.0.0",
+    "globals": "^16.0.0",
+    "prettier": "^3.0.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.0.0"
+  },
+  "allowScripts": {
+    "prisma@7.10.1": true,
+    "@prisma/engines@7.10.1": true,
+    "esbuild@0.28.2": true
+  },
+  "overrides": {
+    "@prisma/config@7.10.1": {
+      "effect": "3.22.1"
+    },
+    "prisma@7.10.1": {
+      "mysql2": "3.25.0"
+    }
+  }
+}

@@ -1,0 +1,10 @@
+**/dist
+**/coverage
+**/generated
+package-lock.json
+# Existing design documents
+AGENTS.md
+ARCHITECTURE.md
+docs/API.md
+docs/SPEC.md
+docs/PLAN.md
