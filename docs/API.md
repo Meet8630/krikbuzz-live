@@ -24,7 +24,7 @@ Ellipses denote structures defined below. Times are UTC ISO 8601 strings. User, 
 
 ## Current availability
 
-`GET /api/health` serves process liveness without a storage query. Signup and login use PostgreSQL. Both auth endpoints share a local limit of 20 attempts per IP per minute and return 429 with `Retry-After` when exceeded. After seeding, `GET /api/matches` exposes the active demo. `POST /api/matches/:id/simulate` checks the current admin role before looking up the match. It shares the automatic scheduler’s due-time check and returns 200 for both an advanced and an early tick. Other match routes and WebSocket delivery are pending.
+`GET /api/health` serves process liveness without a storage query. Signup and login use PostgreSQL. Both auth endpoints share a local limit of 20 attempts per IP per minute and return 429 with `Retry-After` when exceeded. After seeding, `GET /api/matches` exposes the active demo. Public ball history and the active game scorecard are available. Unknown and disabled matches return 404. `POST /api/matches/:id/simulate` checks the current admin role before looking up the match. It shares the automatic scheduler’s due-time check and returns 200 for both an advanced and an early tick. Predictions, chat, Ask, leaderboard and WebSocket delivery are pending.
 
 ## Identity and failures
 
@@ -98,11 +98,18 @@ Example of an opening wide, with an illustrative roster and IDs only.
 - `endReason` is null except on a closing delivery (TARGET_REACHED, ALL_OUT or OVERS_COMPLETE). `result` is null except on the final delivery of a game (A, B or TIE). At the innings break `active` switches to innings 2 and includes the target. At game end `active` switches to a fresh game, cycle + 1, innings 1. Keep the old result visible separately. The next ball uses the same match ID and seq + 1.
 - The scheduler runs without admin intervention, aiming for a ball every 2.5 seconds and no gap above 3 seconds. Simulate requests a single due tick, returning the resulting high-water mark and whether it advanced. An early or competing request returns `advanced:false`. It cannot reset a game, supply an outcome or start another loop.
 
+## Player scorecard
+
+`GET /api/matches/:id/scorecard` is an additional public read. It returns `{"gameId":"...","asOfSeq":42,"players":[...]}` for the active game and the match cursor from one snapshot. The 22 players are ordered by side and position. Each entry includes `side`, `position`, `displayName`, `batting` and `bowling`. At rollover the new roster starts with zero figures.
+
+- Batting fields are `runs`, `ballsFaced`, `fours`, `sixes`, `out` and `strikeRate`. Wides are excluded from balls faced. No-balls count as faced. Only runs off the bat count toward the batter. Strike rate is runs per 100 balls faced.
+- Bowling fields are `runs` conceded, `legalBalls`, `overs`, `wickets`, `wides`, `noBalls` and `economy`. Positions 11 through 7 on the fielding team bowl overs 1 through 5 respectively. The bowler concedes all runs including extras and gets credit for each wicket. Economy is runs per six legal balls. Both rates round to two decimals and return zero with a zero denominator.
+
 ## History and subscription
 
 `since` is the last **applied ball**. Both transports accept a single unsigned decimal integer in [0, 9007199254740991], default 0 if omitted. Reject negative, fractional, empty or unsafe values with 400 and future cursors with 409. Validate match and cursor before upgrade, reject disallowed browser origins with 403 and accept native clients without an Origin header. A browser that cannot inspect an upgrade failure can validate its cursor against the match listing.
 
-- `GET /api/matches/demo/balls?since=40` returns every ball from 41 through the committed upper bound sampled for this request, in ascending sequence across all games. Return `{"balls":[]}` at the head. Internally stream pages into the same JSON array without a silent limit. Discard an interrupted response and retry from the last applied cursor.
+- `GET /api/matches/demo/balls?since=40` returns every ball from 41 through the committed upper bound sampled for this request, in ascending sequence across all games. Return `{"balls":[]}` at the head. The server streams pages of up to 64 frames into the same JSON array with no total limit. Discard an interrupted response and retry from the last applied cursor.
 - `/ws?matchId=demo&since=40` uses raw WebSocket with one JSON object per text frame. Server registers the replay listener before capturing the replay boundary. It sends the contiguous historical range, drains arrivals in sequence, then continues live. See the [handoff algorithm](../ARCHITECTURE.md#raw-websocket-replay). No subscribe message, custom handshake, Socket.IO framing or client acknowledgments required.
 - Only `ball` changes the cursor. Merge repeats by (matchId,seq), reconnect on gaps and apply every missing ball before later live balls. Heartbeats are protocol ping/pong. Reject application writes on the socket (1008), use 1013 for sustained backpressure and 1011 for internal failures. Retry transient disconnects with jitter from the last applied ball.
 

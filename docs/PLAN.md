@@ -1,6 +1,6 @@
 # Krikbuzz Live delivery and acceptance plan
 
-**Status** Phase 1 implementation is in place. Phase 2 is in progress. The database schema, seed, automatic simulation, public listing and admin ticks are in place. History reads, the scoreboard UI, remaining acceptance checks, Phases 3–7 and the public release gates remain pending. [SPEC §§1–8](SPEC.md) govern acceptance. [Architecture](../ARCHITECTURE.md) defines the invariants and [API](API.md) defines the testable wire contract.
+**Status** Phase 1 implementation is in place. Phase 2 is in progress. The database schema, seed, seedable simulation, public listing, history, player scorecards and admin ticks are in place. The scoreboard UI, remaining acceptance checks, Phases 3–7 and the public release gates remain pending. [SPEC §§1–8](SPEC.md) govern acceptance. [Architecture](../ARCHITECTURE.md) defines the invariants and [API](API.md) defines the testable wire contract.
 
 ## Decisions to confirm with organizers
 
@@ -67,6 +67,12 @@ Work one phase at a time. Each phase adds its tests and usable UI slice, updates
 - Admin tick authorization now has PostgreSQL integration coverage, including a race between two authorized requests and checks that unauthorized requests leave the channel unchanged.
 - Phase 1 exercises the implemented parts of M1. Phase 2 adds public match listing and history, Phase 3 adds native subscription, and Phase 4 adds public standings. Recheck the corresponding M1.3 anonymous access cases as those routes land.
 - Full simulator acceptance, realtime delivery, predictions, chat, AI, deployment and public benchmarks remain open as defined below.
+
+## Phase 2 server verification
+
+- On Node.js 24 and local PostgreSQL, 12 unit and HTTP health tests and 15 integration tests passed. The integration suite covers competing admin and scheduler ticks, failure during outbox insertion, recovery, player figures, and a paged read through two game boundaries while a later delivery commits.
+- A separate local scheduler run produced 115 consecutive deliveries over two complete games, including a scheduler and database client restart. The first delivery was recorded after 208 ms. Gaps between stored delivery timestamps ranged from 2,505 to 2,598 ms and averaged 2,513 ms. Recalculating the scores from the immutable facts matched all 115 frames. These timings measure the local simulator only. Public WebSocket latency remains unmeasured.
+- The local demo retained sequence 44 through migration and reseeding. The built API delivered 45 and 46, then resumed at 47 after process restart. The active match snapshot matched its historical frame. The scoreboard UI and broadcast recovery checks are still pending.
 
 ## Acceptance tests
 

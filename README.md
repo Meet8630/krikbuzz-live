@@ -1,6 +1,6 @@
 # Krikbuzz Live
 
-**Current build.** The React client supports signup and sign-in. The Express API also serves health, live match snapshots and an admin-only simulation endpoint.
+**Current build.** The React client supports signup and sign-in. The Express API also serves health, live match snapshots, ordered ball history, player scorecards and an admin-only simulation endpoint.
 
 Krikbuzz Live is a planned mobile-first cricket match centre where fans can follow the same simulated game, predict the next over and chat as play unfolds.
 
@@ -32,14 +32,14 @@ The proposed backend is a **modular monolith**. One deployable Node.js applicati
 2. A single PostgreSQL transaction saves the ball, its sequence number, the updated match state and pending work for broadcast and commentary.
 3. After the transaction commits, the WebSocket hub sends the ball to connected fans. A background worker requests Gemini commentary separately so the scoreboard never waits for AI.
 
-Ball sequence numbers will keep increasing across games and server restarts. If a fan disconnects after ball 40, the browser can reconnect to `/ws?matchId=demo&since=40`. The server will replay stored balls starting at 41 before sending newer live deliveries, even if a new game began during the outage.
+Ball sequence numbers keep increasing across games and server restarts. If a fan disconnects after ball 40, the browser can reconnect to `/ws?matchId=demo&since=40`. The server will replay stored balls starting at 41 before sending newer live deliveries, even if a new game began during the outage.
 
 ## Development roadmap
 
 See [the delivery plan](docs/PLAN.md) for implementation status and verification results.
 
 - [x] **M1 — Accounts and roles.** Signup, login and server-side access checks protect simulation.
-- [ ] **M2 — Live feed.** The simulator and automatic rollover run on the server. Ball history and the scoreboard UI are pending.
+- [ ] **M2 — Live feed.** The simulator and automatic rollover run on the server. The API serves history and player statistics. The scoreboard UI is pending.
 - [ ] **M3 — Real-time delivery.** Add WebSocket broadcasting, ordered replay and reconnect handling.
 - [ ] **M4 — Predictions.** Lock picks on the first delivery, score each over and update standings.
 - [ ] **M5 — Fan chat.** Add match rooms, rate limits and moderation.
@@ -67,11 +67,13 @@ npm run db:seed
 npm run dev
 ```
 
-Open <http://localhost:5173> to create an account and sign in. Check the API with `curl -fsS http://127.0.0.1:3000/api/health`. It returns HTTP 200 with `{"status":"ok"}` and measures process liveness. Check `GET /api/matches` twice a few seconds apart to see the sequence advance. Redis is provisioned for later realtime work.
+Open <http://localhost:5173> to create an account and sign in. Check the API with `curl -fsS http://127.0.0.1:3000/api/health`. It returns HTTP 200 with `{"status":"ok"}` and measures process liveness. Check `GET /api/matches` twice a few seconds apart to see the sequence advance. Use `GET /api/matches/demo/balls?since=0` for all deliveries or pass your last applied sequence for just the missed deliveries. `GET /api/matches/demo/scorecard` returns current batting and bowling figures. Redis is provisioned for later realtime work.
 
 ### Seeding and admin access
 
 `npm run db:seed` creates the enabled `demo` channel with two simulated squads, the first game, two innings and ten pending overs in one transaction. Repeating it preserves the schedule, sequence and existing game. The seed creates no deliveries. Only the running API advances play. Commentary and outbox records accumulate until their workers are implemented.
+
+For a reproducible sequence on a fresh database, set `SIMULATOR_SEED=42` when running `npm run db:seed`. Valid seeds are integers from 0 through 2147483647. PostgreSQL chooses a seed if omitted and assigns one to each existing channel during migration. Reseeding leaves that value untouched. With the same seed and initial state, delivery outcomes repeat. Game IDs and timestamps are independent. After downtime the scheduler plays one due ball and resumes the 2.5-second cadence.
 
 Public signup creates fans. To provision an admin before opening registration, inject `ADMIN_EMAIL` and `ADMIN_PASSWORD` into the seed process only. Use a unique randomly generated password of 16–128 characters from a secret manager. `ADMIN_NAME` is optional and defaults to `Administrator`. Omit all three to skip provisioning. Keep these credentials out of source control, shell history, client builds and application logs.
 

@@ -8,7 +8,7 @@ Design for implementation. [SPEC §§1–8](docs/SPEC.md) define the organizer c
 
 The npm workspaces contain the Vite client, Express API and shared wire validators. Prisma migrations run separately from API startup. The account migration stores users in PostgreSQL and enforces unique normalized email at the database boundary. The match migration adds the relations below, including partial indexes, row checks and triggers protecting ball and roster history. Run `npm run db:seed` after deployment. A unique insert serializes first initialization, and only the transaction that creates the channel starts cycle 1. A separate optional admin insert never changes an existing account. See [admin setup](README.md#seeding-and-admin-access). The API issues one-hour JWTs and reads current roles and account status from PostgreSQL for protected actions. The client holds its session in memory. Compose provisions local PostgreSQL and Redis with loopback-only ports.
 
-The API schedules deliveries, stores score frames and pending work, serves public match snapshots and authorizes admin ticks. History reads, WebSocket delivery, prediction and chat commands, and worker processing remain future phases. The design below describes the complete target.
+The API schedules deliveries, stores score frames and pending work, serves public match snapshots, player scorecards and ball history, and authorizes admin ticks. WebSocket delivery, prediction and chat commands, and worker processing remain future phases. The design below describes the complete target.
 
 ## Deployment and module ownership
 
@@ -45,7 +45,7 @@ All IDs are UUIDs unless specified. `m` is a text match ID, `g` a game UUID, `i`
 | Relation and key | Stored fields and constraints |
 | --- | --- |
 | users PK(id) | emailNormalized UQ, name, passwordHash, role (fan default or admin), enabled boolean, createdAt |
-| matches PK(m) | lastSeq ≥ 0 initially 0, nextDueAt, enabled boolean. Seed `demo` once |
+| matches PK(m) | lastSeq ≥ 0 initially 0, simulationSeed, nextDueAt, enabled boolean. Seed `demo` once |
 | games PK(g), UQ(m,cycle), UQ(m,g) | m → matches, cycle ≥ 1, state ACTIVE or FINISHED, createdAt, endedAt?, result? (A, B, TIE). Partial unique (m) where ACTIVE |
 | sides PK(g,side) | g → games, side A or B, teamName |
 | players PK(g,side,position) | (g,side) → sides, position 1–11, displayName. Immutable roster for the contest |
@@ -66,7 +66,9 @@ All IDs are UUIDs unless specified. `m` is a text match ID, `g` a game UUID, `i`
 
 ## Simulator and state machine
 
-Use five overs per innings and two innings per game. Initialize a game with two squads, innings 1 ACTIVE and 2 WAITING, and ten PENDING overs. Openers are positions 1 and 2. Use a server-side outcome generator with a reproducible seed in tests. The reducer consumes recorded outcomes without randomness. Limit consecutive extras in the generator (after two, force a legal delivery) so games progress.
+Use five overs per innings and two innings per game. Initialize a game with two squads, innings 1 ACTIVE and 2 WAITING, and ten PENDING overs. Openers are positions 1 and 2. The server uses SplitMix64 indexed by the stored match seed and the next match sequence. The match lock protects the cursor, and the two preceding committed deliveries determine whether an extra must become a dot ball. This caps consecutive extras at two across game boundaries. A retry after rollback or a different scheduler replica gets the same outcome. The seed is chosen once, stays server-side and requires no separate mutable generator state. The pure TypeScript reducer accepts the delivery, validates its kind and runs, and calculates both the closing score and next playable state.
+
+The optional [player scorecard](docs/API.md#player-scorecard) folds immutable facts for the active game under repeatable read. Each fielding side uses a fixed one-over spell for roster positions 11, 10, 9, 8 and 7 in turn. This keeps bowler identity reproducible from the game, side and over already in each ball. Player totals require no writes on the tick path.
 
 | Kind | Legal increment | Team runs | Batter and wicket |
 | --- | --- | --- | --- |
@@ -89,12 +91,14 @@ Evaluate termination after adding the delivery. Chase success takes precedence, 
 
 ## Commands and transaction boundaries
 
-**Schedule and commit.** Target 2.5 s between deliveries, including rollover. Each replica watches persisted due times, with a short watchdog poll (100 ms) for missed wakeups. Automatic and admin triggers share this procedure. At READ COMMITTED use [PostgreSQL row locking](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS) on the match before reading mutable game state.
+**Schedule and commit.** Target 2.5 s between deliveries, including rollover. Each replica watches persisted due times, with a short watchdog poll (100 ms) for missed wakeups. Each poll finishes before the next one starts. Shutdown waits for in-flight work. Automatic and admin triggers share this procedure. At READ COMMITTED use [PostgreSQL row locking](https://www.postgresql.org/docs/current/explicit-locking.html#LOCKING-ROWS) on the match before reading mutable game state.
 
 1. In a short Prisma transaction, lock the match with `SELECT ... FOR UPDATE`. Recheck enabled and due against the database clock after locking. Return unchanged if early. Never run catch-up bursts for time spent offline.
 2. Read the active game, innings and over in that order. Allocate s = lastSeq + 1 under the lock. Reduce exactly one outcome, settle, transition and build the immutable frame. Persist the ball, projections, new lastSeq and nextDueAt (database tick time + 2.5 s) together.
 3. Insert the unique commentary job and outbox records for the ball and any settlement. Keys include kind, match and ball sequence. Commit before notifying any listener. A rollback leaves every counter, job, due time and pick unchanged.
 4. After commit wake the local room reader and relay immediately. A crash here leaves durable work. On ambiguous commit, re-read the schedule and sequence on the primary before retry. Bound lock waits and retry transient transaction failures with jitter. Monitor tick gaps, reserve DB pool capacity for ticks and hub reads, and keep provider calls, Redis and socket sends outside locks.
+
+**HTTP history.** Sample the enabled match’s committed lastSeq once. Seek by the composite ball key in pages of 64 through that inclusive bound, checking contiguity before streaming each page. Backpressure pauses the reader without holding a database transaction. A missing row interrupts the response. Concurrent commits appear on the next request.
 
 **Predictions.** The only eligible target is the earliest PENDING over of the ACTIVE innings. At initialization or an innings change this is over 1. Once over 1 starts it is over 2, including after an opening wide. During the last started over it is null until rollover. A completed over does not open two targets. The first over's window can be as short as one tick.
 
