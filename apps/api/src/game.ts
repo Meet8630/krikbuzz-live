@@ -1,4 +1,5 @@
 import type { Prisma } from './generated/prisma/client.js';
+import { openingInnings } from './scoring.js';
 
 const squads = [
   {
@@ -63,8 +64,7 @@ export async function startGame(
         innings: 1,
         side: 'A',
         state: 'ACTIVE',
-        strikerPosition: 1,
-        partnerPosition: 2,
+        ...openingInnings(),
       },
       { gameId, innings: 2, side: 'B', state: 'WAITING' },
     ],
