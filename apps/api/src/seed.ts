@@ -36,6 +36,17 @@ export function readAdmin(env: NodeJS.ProcessEnv) {
 }
 
 export async function seed(db: PrismaClient, env: NodeJS.ProcessEnv) {
+  const seedValue = z
+    .string()
+    .regex(/^\d+$/)
+    .transform(Number)
+    .pipe(z.int().min(0).max(2147483647))
+    .optional()
+    .safeParse(env.SIMULATOR_SEED);
+  if (!seedValue.success)
+    throw new SeedError(
+      'SIMULATOR_SEED must be an integer from 0 to 2147483647.',
+    );
   const admin = readAdmin(env);
   const account = admin && {
     emailNormalized: admin.email,
@@ -47,7 +58,7 @@ export async function seed(db: PrismaClient, env: NodeJS.ProcessEnv) {
   await db.$transaction(async (tx) => {
     // The unique insert serializes simultaneous first runs. Never reset a live channel.
     const created = await tx.match.createMany({
-      data: [{ id: 'demo' }],
+      data: [{ id: 'demo', simulationSeed: seedValue.data }],
       skipDuplicates: true,
     });
     if (created.count) await startGame(tx, 'demo', 1);

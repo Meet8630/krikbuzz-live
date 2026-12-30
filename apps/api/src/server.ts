@@ -18,7 +18,7 @@ function start() {
   }
 
   const db = createDatabase(env.DATABASE_URL);
-  let stopScheduler: (() => void) | undefined;
+  let stopScheduler: (() => Promise<void>) | undefined;
   const server = createApp(db, env.JWT_SECRET).listen(
     env.PORT,
     env.HOST,
@@ -32,12 +32,14 @@ function start() {
     process.exitCode = 1;
   });
   const shutdown = () => {
-    stopScheduler?.();
+    const drained = stopScheduler?.();
     server.close(() => {
-      void db.$disconnect().catch(() => {
-        console.error('API database disconnect failed.');
-        process.exitCode = 1;
-      });
+      void Promise.resolve(drained)
+        .then(() => db.$disconnect())
+        .catch(() => {
+          console.error('API database disconnect failed.');
+          process.exitCode = 1;
+        });
     });
   };
   process.once('SIGINT', shutdown);

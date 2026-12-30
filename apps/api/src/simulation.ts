@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { generateOutcome } from './simulator.js';
 import type { Match, Prisma, PrismaClient } from './generated/prisma/client.js';
 import { startGame } from './game.js';
 import { applyDelivery, score, type Outcome } from './scoring.js';
@@ -27,24 +27,6 @@ export async function activeView(tx: Tx, matchId: string) {
   };
 }
 
-async function generateOutcome(tx: Tx, matchId: string): Promise<Outcome> {
-  const roll = randomInt(100);
-  if (roll < 10) {
-    const last = await tx.ball.findMany({
-      where: { matchId },
-      orderBy: { seq: 'desc' },
-      take: 2,
-      select: { extras: true },
-    });
-    if (last.length < 2 || last.some((ball) => !ball.extras)) {
-      return { kind: roll < 5 ? 'WIDE' : 'NO_BALL', batRuns: 0 };
-    }
-  }
-  if (roll >= 90) return { kind: 'WICKET', batRuns: 0 };
-  const runs = [0, 0, 0, 1, 1, 1, 2, 2, 3, 4, 4, 6] as const;
-  return { kind: 'LEGAL', batRuns: runs[randomInt(runs.length)]! };
-}
-
 // Caller holds the match lock until facts, projections and pending work all commit.
 export async function recordDelivery(
   tx: Tx,
@@ -63,11 +45,10 @@ export async function recordDelivery(
   });
   if (!period.striker) throw new Error('Missing active striker');
   const { gameId, innings, side } = period;
-  const over = Math.floor(period.legalBalls / 6) + 1;
-  const overKey = { gameId_innings_over: { gameId, innings, over } };
-  const current = await tx.over.findUniqueOrThrow({ where: overKey });
   const {
     facts,
+    over,
+    next,
     totals,
     legal,
     settled,
@@ -76,6 +57,8 @@ export async function recordDelivery(
     strikerPosition,
     partnerPosition,
   } = applyDelivery(period, outcome);
+  const overKey = { gameId_innings_over: { gameId, innings, over } };
+  const current = await tx.over.findUniqueOrThrow({ where: overKey });
   const runs = current.runs + facts.batRuns + facts.extras;
   const bucket = runs <= 5 ? '0-5' : runs <= 10 ? '6-10' : '11+';
   await tx.over.update({
@@ -116,9 +99,7 @@ export async function recordDelivery(
         where: { gameId_innings: { gameId, innings: 2 } },
         data: {
           state: 'ACTIVE',
-          target: totals.runs + 1,
-          strikerPosition: 1,
-          partnerPosition: 2,
+          ...next,
         },
       });
     }
@@ -165,7 +146,7 @@ export async function recordDelivery(
     });
   await tx.outbox.createMany({ data: events });
   await tx.match.update({
-    where: { id: matchId },
+    where: { id: matchId, lastSeq: match.lastSeq },
     data: { lastSeq: seq, nextDueAt: new Date(recordedAt.getTime() + 2500) },
   });
   return afterJson;
@@ -184,36 +165,60 @@ export function tick(db: PrismaClient, matchId: string) {
     const now = clock!.now;
     if (match.nextDueAt > now)
       return { matchId, lastSeq: Number(match.lastSeq), advanced: false };
-    const frame = await recordDelivery(
-      tx,
-      match,
-      now,
-      await generateOutcome(tx, matchId),
+    const last = await tx.ball.findMany({
+      where: { matchId },
+      orderBy: { seq: 'desc' },
+      take: 2,
+      select: { extras: true },
+    });
+    const consecutiveExtras = !last[0]?.extras ? 0 : last[1]?.extras ? 2 : 1;
+    const outcome = generateOutcome(
+      match.simulationSeed,
+      match.lastSeq + 1n,
+      consecutiveExtras,
     );
+    const frame = await recordDelivery(tx, match, now, outcome);
     return { matchId, lastSeq: frame.seq, advanced: true };
   });
 }
 
 export function startScheduler(db: PrismaClient) {
-  let timer: NodeJS.Timeout | undefined;
   let stopped = false;
+  let timer: NodeJS.Timeout | undefined;
+  let inFlight: Promise<void>;
+
   async function poll() {
+    let delay = 100;
     try {
-      const due = await db.$queryRaw<
-        { id: string }[]
-      >`SELECT id FROM matches WHERE enabled AND "nextDueAt" <= now()`;
-      for (const match of due) {
+      const matches = await db.$queryRaw<
+        { id: string; remaining: number }[]
+      >`SELECT id, ceil(extract(epoch FROM ("nextDueAt" - clock_timestamp())) * 1000)::float8 AS remaining
+        FROM matches WHERE enabled AND "nextDueAt" <= now() + interval '100 ms'
+        ORDER BY "nextDueAt"`;
+      for (const { id, remaining } of matches) {
         if (stopped) return;
-        await tick(db, match.id);
+        if (remaining > 0) {
+          delay = Math.min(delay, remaining);
+          continue;
+        }
+        try {
+          await tick(db, id);
+        } catch {
+          console.error('Match tick failed. Retrying from PostgreSQL.');
+        }
       }
     } catch {
-      console.error('Match tick failed. Retrying from PostgreSQL.');
+      console.error('Schedule read failed. Retrying from PostgreSQL.');
     }
-    if (!stopped) timer = setTimeout(poll, 100);
+    if (!stopped) timer = setTimeout(run, delay);
   }
-  void poll();
+  function run() {
+    inFlight = poll();
+  }
+  run();
   return () => {
     stopped = true;
     clearTimeout(timer);
+    return inFlight;
   };
 }

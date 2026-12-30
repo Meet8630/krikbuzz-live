@@ -30,13 +30,14 @@ model User {
 }
 
 model Match {
-  id        String   @id
-  lastSeq   BigInt   @default(0)
-  nextDueAt DateTime @default(now()) @db.Timestamptz(3)
-  enabled   Boolean  @default(true)
-  games     Game[]
-  messages  Chat[]
-  events    Outbox[]
+  id             String   @id
+  lastSeq        BigInt   @default(0)
+  simulationSeed Int      @default(dbgenerated("(floor((random() * ('2147483648'::bigint)::double precision)))::integer"))
+  nextDueAt      DateTime @default(now()) @db.Timestamptz(3)
+  enabled        Boolean  @default(true)
+  games          Game[]
+  messages       Chat[]
+  events         Outbox[]
 
   @@map("matches")
 }
