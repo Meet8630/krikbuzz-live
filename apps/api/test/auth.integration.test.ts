@@ -7,6 +7,7 @@ import request from 'supertest';
 import { seed, SeedError } from '../src/seed.js';
 import { createApp } from '../src/app.js';
 import { createDatabase } from '../src/db.js';
+import { startScheduler } from '../src/simulation.js';
 
 const url = process.env.TEST_DATABASE_URL;
 assert.ok(url, 'Set TEST_DATABASE_URL to a migrated PostgreSQL test database.');
@@ -314,5 +315,42 @@ test('bootstrap admin can log in and repeated seed preserves its identity and pa
   assert.equal(
     (await db.match.findUniqueOrThrow({ where: { id: 'demo' } })).lastSeq,
     BigInt(lastSeq),
+  );
+});
+
+test('two scheduler instances and an authorized admin share one due delivery', async () => {
+  const { api, email, password } = fixture();
+  await seed(db, { ADMIN_EMAIL: email, ADMIN_PASSWORD: password });
+  const login = await api
+    .post('/api/auth/login')
+    .send({ email, password })
+    .expect(200);
+  const { token } = authResponseSchema.parse(login.body);
+  const replica = createDatabase(url!);
+  const matchId = 'demo';
+  const before = await db.match.update({
+    where: { id: matchId },
+    data: { nextDueAt: new Date(0) },
+  });
+  const stopFirst = startScheduler(db);
+  const stopSecond = startScheduler(replica);
+  try {
+    const result = await api
+      .post('/api/matches/demo/simulate')
+      .auth(token, { type: 'bearer' })
+      .expect(200);
+    assert.equal(result.body.lastSeq, Number(before.lastSeq) + 1);
+  } finally {
+    await Promise.all([stopFirst(), stopSecond()]);
+    await replica.$disconnect();
+  }
+  const where = { matchId, seq: { gt: before.lastSeq } };
+  assert.equal(await db.ball.count({ where }), 1);
+  assert.equal(await db.commentary.count({ where }), 1);
+  assert.equal(
+    await db.outbox.count({
+      where: { dedupeKey: 'ball:demo:' + (before.lastSeq + 1n) },
+    }),
+    1,
   );
 });

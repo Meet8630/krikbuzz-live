@@ -6,7 +6,7 @@ import { createDatabase } from '../src/db.js';
 import { startGame } from '../src/game.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
 import type { Outcome } from '../src/scoring.js';
-import { seed } from '../src/seed.js';
+import { seed, SeedError } from '../src/seed.js';
 import { recordDelivery, startScheduler } from '../src/simulation.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -81,7 +81,11 @@ test('concurrent seed initializes one enabled demo and preserves its schedule an
     );
     assert.equal(await db.ball.count({ where: { matchId: 'demo' } }), 0);
   }
-  await seed(db, {});
+  await seed(db, {
+    SIMULATOR_SEED: String(match.simulationSeed === 0 ? 1 : 0),
+  });
+  for (const value of ['', '-1', '3.5', '2147483648'])
+    await assert.rejects(seed(db, { SIMULATOR_SEED: value }), SeedError);
   assert.deepEqual(await read(), match);
 });
 
@@ -224,6 +228,6 @@ test('scheduler advances the seeded game without an admin and resumes at the sto
       balls[1]!.recordedAt.getTime() - balls[0]!.recordedAt.getTime() >= 2500,
     );
   } finally {
-    stop();
+    await stop();
   }
 });
