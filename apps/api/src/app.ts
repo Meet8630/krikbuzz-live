@@ -1,4 +1,7 @@
+import { pipeline } from 'node:stream/promises';
 import { activeView, tick } from './simulation.js';
+import { historyJson, parseCursor } from './history.js';
+import { playerStatistics } from './statistics.js';
 import express from 'express';
 import type { ErrorRequestHandler } from 'express';
 import type { HealthResponse } from '@krikbuzz/shared';
@@ -21,6 +24,13 @@ export function createApp(db: PrismaClient, jwtSecret: string) {
     },
     auth.router,
   );
+  app.use('/api/matches', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  });
+  const missingMatch = {
+    error: { code: 'MATCH_NOT_FOUND', message: 'Match not found.' },
+  };
   app.get('/api/matches', async (_req, res) => {
     const matches = await db.$transaction(
       async (tx) => {
@@ -39,6 +49,81 @@ export function createApp(db: PrismaClient, jwtSecret: string) {
       { isolationLevel: 'RepeatableRead' },
     );
     res.json({ matches });
+  });
+
+  app.get('/api/matches/:id/balls', async (req, res) => {
+    const since = parseCursor(req.query.since);
+    if (since === null) {
+      res.status(400).json({
+        error: { code: 'INVALID_CURSOR', message: 'Invalid ball sequence.' },
+      });
+      return;
+    }
+    const { id } = req.params;
+    const match = await db.match.findUnique({
+      where: { id, enabled: true },
+      select: { lastSeq: true },
+    });
+    if (!match) {
+      res.status(404).json(missingMatch);
+      return;
+    }
+    if (since > match.lastSeq) {
+      res.status(409).json({
+        error: {
+          code: 'CURSOR_AHEAD',
+          message: 'Sequence is ahead of this match.',
+        },
+      });
+      return;
+    }
+    res.type('json');
+    await pipeline(historyJson(db, id, since, match.lastSeq), res);
+  });
+
+  app.get('/api/matches/:id/scorecard', async (req, res) => {
+    const matchId = req.params.id;
+    const card = await db.$transaction(
+      async (tx) => {
+        const match = await tx.match.findUnique({
+          where: { id: matchId, enabled: true },
+          select: {
+            lastSeq: true,
+            games: { where: { state: 'ACTIVE' }, select: { id: true } },
+          },
+        });
+        if (!match) return null;
+        const gameId = match.games[0]!.id;
+        const players = await tx.player.findMany({
+          where: { gameId },
+          orderBy: [{ side: 'asc' }, { position: 'asc' }],
+          select: { side: true, position: true, displayName: true },
+        });
+        const balls = await tx.ball.findMany({
+          where: { gameId },
+          select: {
+            side: true,
+            strikerPosition: true,
+            over: true,
+            kind: true,
+            batRuns: true,
+            extras: true,
+            wicket: true,
+          },
+        });
+        return {
+          gameId,
+          asOfSeq: Number(match.lastSeq),
+          players: playerStatistics(players, balls),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+    if (!card) {
+      res.status(404).json(missingMatch);
+      return;
+    }
+    res.json(card);
   });
 
   app.post(
@@ -60,9 +145,7 @@ export function createApp(db: PrismaClient, jwtSecret: string) {
       try {
         const result = await tick(db, req.params.id as string);
         if (!result) {
-          res.status(404).json({
-            error: { code: 'MATCH_NOT_FOUND', message: 'Match not found.' },
-          });
+          res.status(404).json(missingMatch);
           return;
         }
         res.json(result);
